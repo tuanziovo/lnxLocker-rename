@@ -74,7 +74,11 @@ jobs:
           if [ "${SIGNING_READY:-false}" = "true" ] && [ "${REQUESTED_TYPE:-debug}" = "release" ]; then
             KEYSTORE_PATH="$(pwd)/keystore.jks"
             echo ">>> 使用配置的签名密钥构建 release APK"
-            ./gradlew --no-daemon clean assembleRelease               -Pandroid.injected.signing.store.file="$KEYSTORE_PATH"               -Pandroid.injected.signing.store.password="$SIGNING_STORE_PASSWORD"               -Pandroid.injected.signing.key.alias="$SIGNING_KEY_ALIAS"               -Pandroid.injected.signing.key.password="$SIGNING_KEY_PASSWORD"
+            ./gradlew --no-daemon clean assembleRelease \
+              -Pandroid.injected.signing.store.file="$KEYSTORE_PATH" \
+              -Pandroid.injected.signing.store.password="$SIGNING_STORE_PASSWORD" \
+              -Pandroid.injected.signing.key.alias="$SIGNING_KEY_ALIAS" \
+              -Pandroid.injected.signing.key.password="$SIGNING_KEY_PASSWORD"
             echo "APK_GLOB=app/build/outputs/apk/release/*.apk" >> "$GITHUB_ENV"
           else
             if [ "${REQUESTED_TYPE:-debug}" = "release" ] && [ "${SIGNING_READY:-false}" != "true" ]; then
