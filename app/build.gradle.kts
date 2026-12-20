@@ -19,11 +19,11 @@ plugins {
 }
 
 android {
-    namespace = "io.github.chimio.inxlocker"
+    namespace = "com.custom.inxlocker"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "io.github.chimio.inxlocker"
+        applicationId = "com.custom.inxlocker"
         minSdk = 26
         targetSdk = 37
         versionCode = gitCommitCountOrNull() ?: 12

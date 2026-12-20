@@ -4,13 +4,18 @@ on:
   push:
     branches:
       - main
-    paths:
-      - "app/**"
   pull_request:
     branches: ["**"]
-    paths:
-      - "app/**"
   workflow_dispatch:
+    inputs:
+      build_type:
+        description: '构建类型（无签名密钥时 release 会自动回退为 debug 以便直接安装）'
+        required: true
+        default: 'debug'
+        type: choice
+        options:
+          - debug
+          - release
 
 jobs:
   build:
@@ -38,15 +43,14 @@ jobs:
         run: yes | sdkmanager --licenses
 
       - name: Install Android SDK components
-        run: sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+        run: sdkmanager "platform-tools" "platforms;android-37" "build-tools;37.0.0"
 
       - name: Fix line endings
         run: |
-          # Convert Windows line endings to Unix format
           sed -i 's/\r$//' ./gradlew
           chmod +x ./gradlew
 
-      - name: 准备签名密钥库
+      - name: Prepare signing keystore (optional)
         if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork == false }}
         env:
           SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
@@ -54,59 +58,46 @@ jobs:
           if [ -n "${SIGNING_KEYSTORE_BASE64:-}" ]; then
             echo "$SIGNING_KEYSTORE_BASE64" | base64 -d > keystore.jks
             echo "SIGNING_READY=true" >> "$GITHUB_ENV"
+          else
+            echo "SIGNING_READY=false" >> "$GITHUB_ENV"
           fi
 
-      - name: Build release APK
+      - name: Build APK
         if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork == false }}
         env:
           SIGNING_READY: ${{ env.SIGNING_READY }}
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          REQUESTED_TYPE: ${{ github.event_name == 'workflow_dispatch' && inputs.build_type || (env.SIGNING_READY == 'true' && 'release' || 'debug') }}
         run: |
-          if [ "${SIGNING_READY:-}" = "true" ]; then
+          if [ "${SIGNING_READY:-false}" = "true" ] && [ "${REQUESTED_TYPE:-debug}" = "release" ]; then
             KEYSTORE_PATH="$(pwd)/keystore.jks"
-            ./gradlew --no-daemon clean assembleRelease \
-              -Pandroid.injected.signing.store.file="$KEYSTORE_PATH" \
-              -Pandroid.injected.signing.store.password="$SIGNING_STORE_PASSWORD" \
-              -Pandroid.injected.signing.key.alias="$SIGNING_KEY_ALIAS" \
-              -Pandroid.injected.signing.key.password="$SIGNING_KEY_PASSWORD"
+            echo ">>> 使用配置的签名密钥构建 release APK"
+            ./gradlew --no-daemon clean assembleRelease               -Pandroid.injected.signing.store.file="$KEYSTORE_PATH"               -Pandroid.injected.signing.store.password="$SIGNING_STORE_PASSWORD"               -Pandroid.injected.signing.key.alias="$SIGNING_KEY_ALIAS"               -Pandroid.injected.signing.key.password="$SIGNING_KEY_PASSWORD"
+            echo "APK_GLOB=app/build/outputs/apk/release/*.apk" >> "$GITHUB_ENV"
           else
-            ./gradlew --no-daemon clean assembleRelease
+            if [ "${REQUESTED_TYPE:-debug}" = "release" ] && [ "${SIGNING_READY:-false}" != "true" ]; then
+              echo ">>> 未配置签名 Secrets，自动回退为可直接安装的 debug APK"
+            else
+              echo ">>> 构建 debug APK"
+            fi
+            ./gradlew --no-daemon clean assembleDebug
+            echo "APK_GLOB=app/build/outputs/apk/debug/*.apk" >> "$GITHUB_ENV"
           fi
 
       - name: Upload APK artifact
         if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork == false }}
         uses: actions/upload-artifact@v4
         with:
-          name: InxLocker-apk
-          path: app/build/outputs/apk/release/*.apk
+          name: InxLocker-custom-apk
+          path: ${{ env.APK_GLOB }}
           if-no-files-found: error
-
-      - name: Send APK to Telegram (optional)
-        if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork == false }}
-        continue-on-error: true
-        env:
-          BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          BOT_CI_SESSION: ${{ secrets.TELEGRAM_BOT_CI_SESSION }}
-          COMMIT_MESSAGE: ${{ format('{0}', github.event.head_commit.message) }}
-          COMMIT_URL: ${{ github.event.head_commit.url }}
-          ANOTHER: ${{ github.event.head_commit.author.name }}
-        run: |
-          if [ -z "${BOT_TOKEN:-}" ] || [ -z "${CHAT_ID:-}" ] || [ -z "${BOT_CI_SESSION:-}" ]; then
-            echo "未配置 Telegram Secrets,跳过发送 APK";
-            exit 0;
-          fi
-          FILE=$(ls app/build/outputs/apk/release/*.apk 2>/dev/null | head -n 1 || true)
-          [ -f "$FILE" ] || exit 0
-          pip install telethon aiohttp
-          python3 .github/bot.py "$FILE"
 
   release:
     needs: build
     runs-on: ubuntu-latest
-    if: needs.build.result == 'success' && github.ref == 'refs/heads/main'
+    if: needs.build.result == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     permissions:
       contents: write
 
@@ -119,7 +110,7 @@ jobs:
       - name: Download APK artifact
         uses: actions/download-artifact@v4
         with:
-          name: InxLocker-apk
+          name: InxLocker-custom-apk
           path: release-apk
 
       - name: Extract version info
@@ -134,31 +125,13 @@ jobs:
           echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "tag=${VERSION_CODE}-${VERSION_NAME}" >> "$GITHUB_OUTPUT"
           echo "release_title=V${VERSION_NAME}(${VERSION_CODE})" >> "$GITHUB_OUTPUT"
-          echo "Version: ${VERSION_NAME} (${VERSION_CODE})"
-
-      - name: Generate changelog
-        id: changelog
-        run: |
-          TAG="${{ steps.version.outputs.tag }}"
-          LAST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
-          if [ -n "$LAST_TAG" ] && [ "$LAST_TAG" != "$TAG" ]; then
-            CHANGELOG=$(git log "${LAST_TAG}..HEAD" --pretty=format:"- %s" --no-merges)
-          else
-            CHANGELOG="- $(git log -1 --pretty=%s)"
-          fi
-          if [ -z "$CHANGELOG" ]; then
-            CHANGELOG="- Initial release"
-          fi
-          echo "changelog<<EOF" >> "$GITHUB_OUTPUT"
-          echo "$CHANGELOG" >> "$GITHUB_OUTPUT"
-          echo "EOF" >> "$GITHUB_OUTPUT"
 
       - name: Rename APK file
         run: |
           APK_FILE=$(ls release-apk/*.apk | head -n 1)
           VERSION_NAME="${{ steps.version.outputs.version_name }}"
           VERSION_CODE="${{ steps.version.outputs.version_code }}"
-          NEW_NAME="InxLocker_${VERSION_NAME}(${VERSION_CODE}).apk"
+          NEW_NAME="InxLocker_custom_${VERSION_NAME}(${VERSION_CODE}).apk"
           mv "$APK_FILE" "release-apk/${NEW_NAME}"
           echo "APK_PATH=release-apk/${NEW_NAME}" >> "$GITHUB_ENV"
 
@@ -168,44 +141,10 @@ jobs:
         run: |
           TAG="${{ steps.version.outputs.tag }}"
           TITLE="${{ steps.version.outputs.release_title }}"
-          BODY="${{ steps.changelog.outputs.changelog }}"
           APK="${{ env.APK_PATH }}"
 
           if gh release view "$TAG" > /dev/null 2>&1; then
-            echo "Release $TAG already exists, uploading APK asset..."
             gh release upload "$TAG" "$APK" --clobber
           else
-            echo "Creating new release $TAG..."
-            gh release create "$TAG" \
-              --title "$TITLE" \
-              --notes "$BODY" \
-              "$APK"
-          fi
-
-      - name: Create release on Xposed-Modules-Repo
-        env:
-          GH_TOKEN: ${{ secrets.XP_REPO_PAT }}
-        run: |
-          TAG="${{ steps.version.outputs.tag }}"
-          TITLE="${{ steps.version.outputs.release_title }}"
-          BODY="${{ steps.changelog.outputs.changelog }}"
-          APK="${{ env.APK_PATH }}"
-
-          if [ -z "${GH_TOKEN:-}" ]; then
-            echo "未配置 XP_REPO_PAT,跳过发布到 Xposed-Modules-Repo"
-            exit 0
-          fi
-
-          if gh release view "$TAG" --repo "Xposed-Modules-Repo/io.github.chimio.inxlocker" > /dev/null 2>&1; then
-            echo "Release $TAG already exists, uploading APK asset..."
-            gh release upload "$TAG" "$APK" \
-              --repo "Xposed-Modules-Repo/io.github.chimio.inxlocker" \
-              --clobber
-          else
-            echo "Creating new release $TAG..."
-            gh release create "$TAG" \
-              --repo "Xposed-Modules-Repo/io.github.chimio.inxlocker" \
-              --title "$TITLE" \
-              --notes "$BODY" \
-              "$APK"
+            gh release create "$TAG"               --title "$TITLE"               --notes "Automated build with renamed package com.custom.inxlocker"               "$APK"
           fi

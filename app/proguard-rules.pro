@@ -4,7 +4,7 @@
     public <init>();
 }
 
--keep class io.github.chimio.inxlocker.hook.** { *; }
+-keep class com.custom.inxlocker.hook.** { *; }
 
 -dontwarn java.lang.reflect.AnnotatedType
 -dontwarn io.github.libxposed.annotation.**
