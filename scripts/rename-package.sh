@@ -11,7 +11,7 @@ NEW_PATH="com/custom/inxlocker"
 # 1) 文本替换（跳过 .git 与本脚本自身）
 grep -rl --exclude-dir=.git --exclude='rename-package.sh' "$OLD" . 2>/dev/null | while IFS= read -r f; do
   sed -i "s|$OLD|$NEW|g" "$f"
-done
+done || true
 
 # 2) 移动 Java/Kotlin 源码目录
 for base in app/src/main/java app/src/androidTest/java app/src/test/java; do
@@ -25,33 +25,33 @@ done
 
 # 3) 注入"版本号跟随上游"逻辑（同步会用上游 build.gradle.kts 覆盖，需重新应用）
 python3 - <<'PYEOF'
+import re
 p = "app/build.gradle.kts"
 data = open(p, "rb").read().decode("utf-8")
-if "upstreamVc" not in data:
-    old = "        versionCode = gitCommitCountOrNull() ?: 12\r\n"
-    if old not in data:
-        old = "        versionCode = gitCommitCountOrNull() ?: 12\n"
-        nl = "\n"
-    else:
-        nl = "\r\n"
-    new = (
-        "        val upstreamVc = try {" + nl +
-        "            rootProject.file(\"version.properties\").readLines()" + nl +
-        "                .firstOrNull { it.trim().startsWith(\"versionCode=\") }" + nl +
-        "                ?.substringAfter(\"=\")?.trim()?.toIntOrNull()" + nl +
-        "        } catch (_: Throwable) { null }" + nl +
-        "        versionCode = upstreamVc ?: gitCommitCountOrNull() ?: 12" + nl
+if "upstreamVc" in data:
+    print("  版本跟随逻辑已存在，跳过")
+else:
+    # 正则匹配 versionCode 行，容忍上游改动 fallback 表达式；保留原换行符
+    m = re.search(r'(?m)^([ \t]*)versionCode[ \t]*=[ \t]*.*?(\r?\n|$)', data)
+    if not m:
+        raise SystemExit("ERROR: 未能定位 versionCode 行，请人工检查 build.gradle.kts")
+    indent = m.group(1)
+    nl = "\r\n" if "\r\n" in data else "\n"
+    block = (
+        indent + "val upstreamVc = try {" + nl +
+        indent + "    rootProject.file(\"version.properties\").readLines()" + nl +
+        indent + "        .firstOrNull { it.trim().startsWith(\"versionCode=\") }" + nl +
+        indent + "        ?.substringAfter(\"=\")?.trim()?.toIntOrNull()" + nl +
+        indent + "} catch (_: Throwable) { null }" + nl +
+        indent + "versionCode = upstreamVc ?: gitCommitCountOrNull() ?: 12" + nl
     )
-    assert old in data, "versionCode line not found"
-    data = data.replace(old, new, 1)
+    data = data[:m.start()] + block + data[m.end():]
     open(p, "wb").write(data.encode("utf-8"))
     print("  已注入版本跟随逻辑")
-else:
-    print("  版本跟随逻辑已存在，跳过")
 PYEOF
 
 # 4) 兜底：确认没有旧包名残留
-if grep -rl --exclude-dir=.git --exclude='rename-package.sh' "$OLD" . 2>/dev/null | grep -q .; then
+if grep -rl --exclude-dir=.git --exclude='rename-package.sh' "$OLD" . 2>/dev/null | grep -q . ; then
   echo "ERROR: 仍有旧包名残留" >&2
   grep -rl --exclude-dir=.git --exclude='rename-package.sh' "$OLD" . >&2
   exit 1
