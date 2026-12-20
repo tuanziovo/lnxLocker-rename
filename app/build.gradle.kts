@@ -13,6 +13,17 @@ fun gitCommitCountOrNull(): Int? {
     }
 }
 
+// 版本号跟随上游：读取同步工作流写入的 version.properties
+fun upstreamVersionCode(): Int? {
+    return try {
+        val props = java.util.Properties()
+        file("version.properties").inputStream().use { props.load(it) }
+        props.getProperty("versionCode")?.toIntOrNull()
+    } catch (_: Throwable) {
+        null
+    }
+}
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -26,7 +37,7 @@ android {
         applicationId = "com.custom.inxlocker"
         minSdk = 26
         targetSdk = 37
-        versionCode = gitCommitCountOrNull() ?: 12
+        versionCode = upstreamVersionCode() ?: gitCommitCountOrNull() ?: 12
         versionName = "1.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

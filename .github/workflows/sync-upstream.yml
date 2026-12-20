@@ -38,6 +38,13 @@ jobs:
         run: |
           bash scripts/rename-package.sh
 
+      - name: 写入上游版本号
+        run: |
+          # 上游版本号 = 上游 main 分支的 commit 数（与上游 release 标签一致）
+          COUNT=$(git rev-list --count upstream/main)
+          echo "versionCode=$COUNT" > version.properties
+          echo "上游版本号: $COUNT"
+
       - name: 提交更改（触发构建）
         run: |
           git add -A

@@ -117,7 +117,12 @@ jobs:
         id: version
         run: |
           VERSION_NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts)
-          VERSION_CODE=$(grep -oP 'versionCode\s*=\s*\K\d+' app/build.gradle.kts || echo "")
+          # 版本号跟随上游：优先读 version.properties（同步工作流写入）
+          if [ -f version.properties ]; then
+            VERSION_CODE=$(grep -oP 'versionCode\s*=\s*\K\d+' version.properties || echo "")
+          else
+            VERSION_CODE=""
+          fi
           if [ -z "$VERSION_CODE" ]; then
             VERSION_CODE=$(git rev-list --count HEAD)
           fi
