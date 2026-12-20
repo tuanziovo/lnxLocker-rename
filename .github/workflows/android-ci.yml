@@ -148,8 +148,13 @@ jobs:
           TITLE="${{ steps.version.outputs.release_title }}"
           APK="${{ env.APK_PATH }}"
 
+          # 每次构建都把 release 重建在当前 HEAD 上，确保发行版源码快照与改包名后的代码同步
           if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release upload "$TAG" "$APK" --clobber
-          else
-            gh release create "$TAG"               --title "$TITLE"               --notes "Automated build with renamed package com.custom.inxlocker"               "$APK"
+            gh release delete "$TAG" --yes --cleanup-tag
           fi
+          git tag -f "$TAG" HEAD
+          git push origin "$TAG" --force
+          gh release create "$TAG" \
+            --title "$TITLE" \
+            --notes "Automated build with renamed package com.custom.inxlocker" \
+            "$APK"
