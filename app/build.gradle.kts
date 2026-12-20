@@ -20,12 +20,12 @@ plugins {
 
 android {
     namespace = "com.custom.inxlocker"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.custom.inxlocker"
         minSdk = 26
-        targetSdk = 36
+        targetSdk = 37
         versionCode = gitCommitCountOrNull() ?: 12
         versionName = "1.6"
 
