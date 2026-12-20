@@ -1,0 +1,53 @@
+name: 同步上游并自动构建
+
+on:
+  schedule:
+    # 每天 UTC 02:00（北京时间 10:00）检查上游更新
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 添加上游 remote
+        run: |
+          git remote add upstream https://github.com/Chimioo/InxLocker.git || \
+          git remote set-url upstream https://github.com/Chimioo/InxLocker.git
+          git fetch upstream main
+
+      - name: 合并上游代码
+        id: merge
+        run: |
+          git config user.name "tuanziovo"
+          git config user.email "tuanziovo@users.noreply.github.com"
+          # 保留我们的 .github 工作流和 scripts，用上游覆盖其余源码
+          git checkout upstream/main -- app build.gradle.kts gradle settings.gradle.kts gradle.properties gradlew gradlew.bat README.md README_en.md LICENSE .gitignore
+          echo "MERGED=1" >> "$GITHUB_ENV"
+
+      - name: 重新应用改包名
+        run: |
+          bash scripts/rename-package.sh
+
+      - name: 提交更改（触发构建）
+        run: |
+          git add -A
+          if git diff --cached --quiet; then
+            echo "上游无新变更，跳过提交"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            UPSTREAM_SHA=$(git rev-parse --short upstream/main)
+            git commit -m "chore: 同步上游 ${UPSTREAM_SHA} 并重新应用改包名"
+            git push origin main
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+        id: commit
