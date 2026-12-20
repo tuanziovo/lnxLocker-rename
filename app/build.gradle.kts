@@ -27,7 +27,7 @@ android {
         minSdk = 26
         targetSdk = 37
         val upstreamVc = try {
-            file("version.properties").readLines()
+            rootProject.file("version.properties").readLines()
                 .firstOrNull { it.trim().startsWith("versionCode=") }
                 ?.substringAfter("=")?.trim()?.toIntOrNull()
         } catch (_: Throwable) { null }

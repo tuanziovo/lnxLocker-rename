@@ -36,7 +36,7 @@ if "upstreamVc" not in data:
         nl = "\r\n"
     new = (
         "        val upstreamVc = try {" + nl +
-        "            file(\"version.properties\").readLines()" + nl +
+        "            rootProject.file(\"version.properties\").readLines()" + nl +
         "                .firstOrNull { it.trim().startsWith(\"versionCode=\") }" + nl +
         "                ?.substringAfter(\"=\")?.trim()?.toIntOrNull()" + nl +
         "        } catch (_: Throwable) { null }" + nl +
