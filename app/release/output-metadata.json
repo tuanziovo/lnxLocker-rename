@@ -4,7 +4,7 @@
     "type": "APK",
     "kind": "Directory"
   },
-  "applicationId": "io.github.chimio.inxlocker",
+  "applicationId": "com.custom.inxlocker",
   "variantName": "release",
   "elements": [
     {
