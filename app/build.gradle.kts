@@ -26,7 +26,12 @@ android {
         applicationId = "com.custom.inxlocker"
         minSdk = 26
         targetSdk = 37
-        versionCode = gitCommitCountOrNull() ?: 12
+        val upstreamVc = try {
+            file("version.properties").readLines()
+                .firstOrNull { it.trim().startsWith("versionCode=") }
+                ?.substringAfter("=")?.trim()?.toIntOrNull()
+        } catch (_: Throwable) { null }
+        versionCode = upstreamVc ?: gitCommitCountOrNull() ?: 12
         versionName = "1.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
